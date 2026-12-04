@@ -79,7 +79,7 @@ The project is intentionally static. It can be deployed to any static host, has 
 
 ### Requirements
 
-- Node.js 20 or newer (Node.js LTS recommended)
+- Node.js 22 LTS (see `.nvmrc`)
 - npm
 - A current browser with IndexedDB and service worker support. Chromium-based browsers provide the most complete PWA and share-target experience.
 
@@ -122,9 +122,9 @@ The composer is never cleared just because the preview was cancelled, so an unfi
 
 ### Transaction numbers
 
-Every saved transaction receives a number such as `EXP-000001`. The next number is assigned from the smallest unused value, and deleting a transaction releases its number for reuse. Editing an existing transaction keeps its number.
+Every saved transaction receives a number such as `EXP-000001` and an internal UUID. Database v3 assigns UUIDs to existing records. The next number is assigned from the smallest unused value, and deleting a transaction releases its number for reuse. Editing an existing transaction keeps its number.
 
-Transaction numbers are convenient references, not immutable audit IDs. Include the date and payee when reconciling exported data.
+Transaction numbers are convenient references, not immutable audit IDs. The UUID is preserved by JSON backup/restore; legacy CSV has no UUID. Include the date and payee when reconciling exported data.
 
 ## Chat input reference
 
@@ -302,7 +302,7 @@ Expend asks the browser for persistent storage when the first transaction is sav
 
 Transaction numbers use a unique IndexedDB index. The ledger queries transactions by date range instead of loading the whole table, and **Daftar** renders 100 rows at a time with a **Muat … transaksi lagi** button.
 
-On first OCR use, Tesseract assets and language data are downloaded from a CDN. Transaction data is not sent as part of that download.
+On first OCR use, Tesseract assets and language data are downloaded from the application origin, not a third-party CDN. Transaction data is not sent as part of that download.
 
 ### CSV format
 
@@ -318,14 +318,18 @@ nomor transaksi unik,tanggal,penerima,nominal,sumber dana,keterangan tambahan
 - Text fields are quoted when they contain commas, quotes, or line breaks.
 - Text beginning with `=`, `+`, `-`, `@`, tab, or carriage return is prefixed with an apostrophe so a spreadsheet does not evaluate it as a formula. Import removes that protective prefix before saving the value back.
 
-Import only accepts a file with this exact header and valid rows. Nominal values must be whole numbers between 1 and Rp 999.999.999.999, matching the draft validation limit. It is a **full restore**, not a merge: the app validates the whole file, downloads a backup of the current data, and then replaces the local dataset. A malformed file is rejected with row-level errors and does not partially import.
+Import only accepts a file with this exact header and valid rows. Nominal values must be whole numbers between 1 and Rp 999.999.999.999, matching the draft validation limit. It is a **full restore**, not a merge: the app validates the whole file, creates a transactional local snapshot before replacing the local dataset and starts a JSON backup download. A malformed file is rejected with row-level errors and does not partially import. Settings can swap the previous dataset back.
+
+### Versioned JSON backup
+
+Use Settings → Backup JSON to export `expend-backup` format version 1, including UUID and creation time. Restore accepts CSV or JSON. Both replace the entire ledger. JSON is not encrypted and should be stored securely outside the browser. A snapshot is retained only for the most recent restore and is lost if site data is cleared.
 
 ## PWA and offline behavior
 
 - The app is installable and runs in `standalone` display mode.
-- The service worker is registered only in production builds. It precaches the application shell, uses network-first navigation with a cached fallback, and serves cached static assets while refreshing them in the background. The cache name includes a per-build version, and an in-app banner offers **Muat ulang** when a new worker is waiting.
+- The service worker is registered only in production builds. It precaches the application shell and built JavaScript/CSS assets. Controlled navigations use the matching cached HTML, and versioned assets use cache-first delivery. The cache name includes a per-build version, and an in-app banner offers **Muat ulang** when a new worker is waiting.
 - After a successful first production visit, the application shell is available offline. OCR assets are cached by the same service worker after the first OCR run, so later receipt recognition works offline too.
-- The manifest declares a share target for images. On Android, an image can be shared from a banking app to Expend; the service worker handles the `POST /share-target` request, stages the file in the Cache API, and redirects to the app. Share-target support varies by browser and is limited on iOS Safari; uploading from the gallery remains the primary path.
+- The manifest declares a share target for images. On Android, an image can be shared from a banking app to Expend; the service worker handles the `POST /share-target` request, stages the file under a unique temporary ID in the Cache API, and redirects to the app. Files expire after 15 minutes and expired entries are cleaned on activation, share, or app startup. Share-target support varies by browser and is limited on iOS Safari; uploading from the gallery remains the primary path.
 - Theme preference supports **Sistem**, **Terang**, and **Gelap**. The preference is stored locally and synchronized across open tabs. The browser chrome color follows the resolved theme, not only the operating-system preference.
 - The static shell includes Open Graph and Twitter metadata, JSON-LD `WebApplication` data, `robots.txt`, and a 1200×630 social image. Canonical and social-image URLs are root-relative until a production domain is fixed.
 
@@ -431,7 +435,7 @@ The build includes SEO and social metadata in `index.html`. Before launch, repla
 - **Local to one browser.** Data does not sync across devices or browsers, and clearing site data deletes the ledger. Export CSV regularly.
 - **No categories, budgets, or income tracking.** Expend records expenses only.
 - **Transaction numbers are reusable.** A deleted number can be assigned again; do not use it as an immutable audit key.
-- **The app icon is a placeholder.** Replace `public/icon.svg` and the generated PNG icons before a public release.
+- **Backup is explicit.** A local snapshot helps undo the latest restore, but it is not an off-device backup. Keep exported JSON files separately.
 - **OCR is best-effort.** Dedicated layouts cover six banks; other layouts use a generic fallback. Image quality, crop, and layout changes can leave fields empty. Always review the preview.
 - **First OCR use requires network access.** The Tesseract worker, core, and language data are served from the app host but downloaded on demand; later OCR runs use the service-worker cache.
 - **The chat parser is order-sensitive.** It is intentionally rule-based, so an unusual line can produce a misleading draft. The preview exists to catch this.

@@ -29,7 +29,8 @@ const BULAN: Record<string, string> = {
 
 const RE_TANGGAL_MENEMPEL = /\b([0-9Oo]{1,2})([A-Za-z]{3,})\.?\s+(\d{4})/
 const RE_TANGGAL_BERPISAH = /\b([0-9Oo]{1,2})\s+([A-Za-z]{3,})\.?\s+(\d{4})/
-const RE_TANGGAL_ANGKA = /(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})/
+const RE_TANGGAL_ANGKA = /(?<!\d)(\d{1,2})[/.-](\d{1,2})[/.-](\d{2}|\d{4})(?!\d)/
+const RE_TANGGAL_ISO = /(?<!\d)\d{4}-\d{2}-\d{2}(?!\d)/
 const RE_NOMINAL = /(?:Rp|IDR)\.?\s?([\d.,]+)/i
 const RE_NAMA = /^[A-Z][A-Z\s.'-]{2,}$/
 const RE_NAMA_UMUM = /^[A-Za-z][A-Za-z0-9\s.'&/-]{1,60}$/
@@ -303,6 +304,8 @@ function tanggalBernama(line: string): string | null {
 }
 
 function tanggalAngka(line: string): string | null {
+  const isoDate = RE_TANGGAL_ISO.exec(line)?.[0]
+  if (isoDate) return isValidISODate(isoDate) ? isoDate : null
   const numeric = RE_TANGGAL_ANGKA.exec(line)
   if (!numeric) return null
   const year = numeric[3].length === 2 ? 2000 + Number(numeric[3]) : Number(numeric[3])
@@ -322,8 +325,9 @@ function ambilTanggal(lines: string[]): string | null {
 
 function ambilNominal(lines: string[]): number | null {
   const candidates = [
+    lines.find((line) => /^(?:total\s+(?:debit|transaksi|pembayaran)|total\b)/i.test(line)),
     lines.find((line) =>
-      /total\s+transaksi|jumlah\s+transfer|transfer\s+amount|^nominal\b|^jumlah\b|^total\b/i.test(
+      /jumlah\s+transfer|transfer\s+amount|^nominal\b|^jumlah\b/i.test(
         line,
       ),
     ),
@@ -622,8 +626,9 @@ function deteksiBank(lines: string[]): BankKey | null {
     return 'seabank'
   }
   if (/beneficiary\s+name|transfer\s+amount|source\s+of\s+fund/i.test(all)) return 'bca'
-  if (lines.some((line) => /^tujuan\b/i.test(line)) || /briva|brimo/i.test(all)) return 'bri'
-  if (/livin|mandiri/i.test(all)) return 'mandiri'
+  const header = lines.slice(0, 3).join(' ')
+  if (/\bbrimo\b|\bbriva\b/i.test(header) || /^\s*(?:bank\s+)?bri\s*$/i.test(lines[0] ?? '')) return 'bri'
+  if (/\blivin\b|\bby mandiri\b/i.test(header) || /^\s*(?:bank\s+)?mandiri\s*$/i.test(lines[0] ?? '')) return 'mandiri'
   return null
 }
 
@@ -644,6 +649,12 @@ export function parseReceipt(text: string, today = todayWIB()): ReceiptResult {
   else if (bank === 'mandiri') draft = parseMandiri(lines, today)
   else draft = parseGeneric(lines, today, bank)
 
+  const adverse = lines.find((line) =>
+    /^(?:(?:status|transfer|transaksi|pembayaran)\s*:?\s*)?(?:gagal|pending|failed|menunggu|dibatalkan|cancelled|refund|refunded|dikembalikan)\b/i.test(line),
+  )
+  if (adverse) {
+    draft.warnings.push('Status bukti bukan transaksi berhasil. Jangan simpan sebelum memastikan dana terdebit.')
+  }
   if (!bank) {
     draft.warnings.push('Format bank belum dikenali. Periksa semua field sebelum menyimpan.')
   }

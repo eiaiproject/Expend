@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import { AlertCircle, ArrowUp, ImagePlus, ScanText, X } from 'lucide-react'
 import { parseChat, type Draft } from '../lib/chatParser'
 import { formatIDR } from '../lib/money'
@@ -32,7 +32,8 @@ interface ComposerProps {
   readonly ocrError: OcrErrorState | null
   readonly onRetryOcr: () => void
   readonly onDismissOcrError: () => void
-  readonly resetToken: number
+  readonly text: string
+  readonly onTextChange: (value: string) => void
   readonly focusRequest: boolean
   readonly onFocusHandled: () => void
   readonly hideAmounts: boolean
@@ -46,12 +47,12 @@ export function Composer({
   ocrError,
   onRetryOcr,
   onDismissOcrError,
-  resetToken,
+  text,
+  onTextChange,
   focusRequest,
   onFocusHandled,
   hideAmounts,
 }: ComposerProps) {
-  const [text, setText] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
 
@@ -63,10 +64,6 @@ export function Composer({
   }, [text])
 
   useEffect(() => {
-    if (resetToken > 0) setText('')
-  }, [resetToken])
-
-  useEffect(() => {
     if (!focusRequest) return
     textareaRef.current?.focus()
     onFocusHandled()
@@ -74,7 +71,7 @@ export function Composer({
 
   const submit = () => {
     const value = text.trim()
-    if (!value) return
+    if (!value || ocr) return
     onSubmit(value)
   }
 
@@ -182,7 +179,8 @@ export function Composer({
               placeholder="[penerima] [nominal] [sumber dana] [keterangan?]"
               autoComplete="off"
               enterKeyHint="send"
-              onChange={(event) => setText(event.target.value)}
+              maxLength={1000}
+              onChange={(event) => onTextChange(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault()
@@ -199,7 +197,7 @@ export function Composer({
           <button
             type="submit"
             className="dock-send"
-            disabled={!text.trim()}
+            disabled={!text.trim() || Boolean(ocr)}
             aria-label="Buat pratinjau transaksi"
           >
             <ArrowUp size={20} strokeWidth={2} aria-hidden="true" />
