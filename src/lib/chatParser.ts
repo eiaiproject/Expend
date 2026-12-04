@@ -107,9 +107,6 @@ function attachedOrPlainAmount(
   const token = tokens[index]
   const attached = CURRENCY_PREFIX.exec(token)
   const numeric = attached?.[2] ?? token
-  const value = parseAmount(numeric)
-  if (value === null) return null
-
   const suffix = tokens[index + 1]?.toLowerCase()
   if (suffix && AMOUNT_SUFFIX.test(suffix)) {
     const scaled = parseAmount(numeric + suffix)
@@ -125,6 +122,8 @@ function attachedOrPlainAmount(
     }
   }
 
+  const value = parseAmount(numeric)
+  if (value === null) return null
   return {
     candidate: { index, end: index, value, explicit: Boolean(attached) },
     advance: 0,

@@ -2,12 +2,15 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { AlertCircle, Database, Download, Moon, Sun, Upload, X } from 'lucide-react'
 import {
   getSortedTransactions,
+  hasRestoreSnapshot,
+  undoRestore,
   replaceAllTransactions,
   requestPersistence,
   storageEstimate,
   type TransactionInput,
 } from '../lib/db'
 import { downloadCsv, parseCsv } from '../lib/csv'
+import { downloadBackup, parseBackup } from '../lib/backup'
 import { todayWIB } from '../lib/date'
 import type { Theme, ThemePreference } from '../lib/theme'
 import { useDialogDismiss } from '../lib/useDialogDismiss'
@@ -51,6 +54,39 @@ export function SettingsDialog({
   )
   const [importErrors, setImportErrors] = useState<string[]>([])
   const [message, setMessage] = useState('')
+  const [canUndo, setCanUndo] = useState(false)
+  const [lastBackup, setLastBackup] = useState(() => {
+    try { return localStorage.getItem('expend-last-backup') ?? '' } catch { return '' }
+  })
+
+  useEffect(() => {
+    void hasRestoreSnapshot().then(setCanUndo).catch(() => {})
+  }, [])
+
+  const handleJsonExport = async () => {
+    setBusy('export')
+    try {
+      downloadBackup(await getSortedTransactions(), `expend-${todayWIB()}.json`)
+      const date = todayWIB()
+      setLastBackup(date)
+      try { localStorage.setItem('expend-last-backup', date) } catch { /* session only */ }
+      onNotify('Unduhan backup JSON dimulai. Pastikan file tersimpan.')
+    } catch {
+      setMessage('Backup JSON gagal. Coba lagi.')
+    } finally { setBusy(null) }
+  }
+
+  const handleUndo = async () => {
+    if (!window.confirm('Kembalikan data sebelum restore? Data saat ini akan menjadi snapshot pengganti.')) return
+    setBusy('import')
+    try {
+      const count = await undoRestore()
+      onNotify(`${count} transaksi dipulihkan dari snapshot lokal.`)
+      setPending(null)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Pemulihan gagal.')
+    } finally { setBusy(null) }
+  }
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -107,14 +143,18 @@ export function SettingsDialog({
     setImportErrors([])
     setMessage('')
     try {
-      const result = parseCsv(await file.text())
+      if (file.size > 20_000_000) throw new Error('File terlalu besar (maksimal 20 MB).')
+      const text = await file.text()
+      const result = file.name.toLowerCase().endsWith('.json')
+        ? { rows: parseBackup(text), errors: [] }
+        : parseCsv(text)
       if (result.errors.length > 0) {
         setImportErrors(result.errors)
         return
       }
       setPending({ rows: result.rows, fileName: file.name })
-    } catch {
-      setMessage('File tidak bisa dibaca.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'File tidak bisa dibaca.')
     }
   }
 
@@ -124,10 +164,12 @@ export function SettingsDialog({
     setMessage('')
     try {
       const existing = await getSortedTransactions()
-      downloadCsv(existing, `expend-sebelum-import-${todayWIB()}.csv`)
       await replaceAllTransactions(pending.rows)
-      onNotify(`${pending.rows.length} transaksi diimport. Data lama sudah diunduh sebagai CSV.`)
+      setCanUndo(true)
+      try { downloadBackup(existing, `expend-sebelum-import-${todayWIB()}.json`) } catch { /* snapshot already committed */ }
+      onNotify(`${pending.rows.length} transaksi diimport. Snapshot data lama tersedia di pengaturan.`)
       setPending(null)
+      setBusy(null)
       closeSheet()
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Import gagal.')
@@ -264,15 +306,27 @@ export function SettingsDialog({
           </section>
 
           <section className="settings-card">
+            <h3>Backup JSON</h3>
+            <p className="hint">Menyimpan identitas dan waktu pencatatan. Simpan file di lokasi yang aman di luar browser.</p>
+            <p className="hint">Unduhan terakhir dimulai: {lastBackup || 'belum tercatat'}</p>
+            <button type="button" className="btn btn-block" disabled={Boolean(busy)} onClick={handleJsonExport}>
+              Unduh backup JSON
+            </button>
+            {canUndo ? <button type="button" className="btn btn-block" disabled={Boolean(busy)} onClick={handleUndo}>
+              Pulihkan snapshot sebelum restore
+            </button> : null}
+          </section>
+
+          <section className="settings-card">
             <div className="settings-card-head">
               <span className="setting-icon">
                 <Upload size={17} strokeWidth={1.75} aria-hidden="true" />
               </span>
               <div className="setting-text">
-                <h3>Import CSV</h3>
+                <h3>Restore CSV / JSON</h3>
                 <p>
-                  Hanya menerima file hasil export Expend. Data sekarang diganti seluruhnya,
-                  dan CSV lama diunduh otomatis sebelum penggantian.
+                  Hanya menerima file hasil export Expend. Data diganti seluruhnya secara atomik,
+                  dengan snapshot lokal untuk pemulihan jika diperlukan.
                 </p>
               </div>
             </div>
@@ -282,12 +336,12 @@ export function SettingsDialog({
               onClick={() => fileRef.current?.click()}
               disabled={Boolean(busy)}
             >
-              Pilih file CSV
+              Pilih file CSV atau JSON
             </button>
             <input
               ref={fileRef}
               type="file"
-              accept=".csv,text/csv"
+              accept=".csv,.json,text/csv,application/json"
               hidden
               onChange={handleFile}
             />

@@ -7,7 +7,7 @@ import { parseReceipt } from './receiptParser'
 const today = '2026-11-15'
 
 describe('audit regression: parser correctness', () => {
-  it.each([['Kopi Rp 50 rb BCA', 50000], ['Belanja Rp 2 juta Mandiri', 2000000]])(
+  it.each([['Kopi Rp 50 rb BCA', 50000], ['Belanja Rp 2 juta Mandiri', 2000000], ['Sewa 1,5 jt BCA', 1500000]])(
     'parses combined currency prefix and suffix: %s', (input, expected) => {
       expect(parseChat(input, today).amount).toBe(expected)
     },
