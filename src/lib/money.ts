@@ -1,43 +1,28 @@
 export const MAX_AMOUNT = 999_999_999_999
 
+// Accept only well-formed Indonesian/English grouping; never silently round rupiah.
 function toNumber(raw: string): number {
-  const comma = raw.lastIndexOf(',')
-  const dot = raw.lastIndexOf('.')
-  if (comma > -1 && dot > -1) {
-    return Number(
-      dot > comma
-        ? raw.replaceAll(',', '')
-        : raw.replaceAll('.', '').replace(',', '.'),
-    )
+  if (/^\d+$/.test(raw)) return Number(raw)
+  if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(raw)) {
+    return Number(raw.replaceAll('.', '').replace(',', '.'))
   }
-  if (dot > -1) {
-    return Number(raw.slice(dot + 1).length === 3 ? raw.replaceAll('.', '') : raw)
+  if (/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(raw)) {
+    return Number(raw.replaceAll(',', ''))
   }
-  if (comma > -1) {
-    return Number(
-      raw.slice(comma + 1).length === 3 ? raw.replaceAll(',', '') : raw.replace(',', '.'),
-    )
-  }
-  return Number(raw)
+  if (/^\d+[.,]\d{1,2}$/.test(raw)) return Number(raw.replace(',', '.'))
+  return NaN
 }
 
 export function parseAmount(input: string): number | null {
-  let value = input.trim().toLowerCase().replace(/\s+/g, '')
-  value = value.replace(/^rp\.?/, '').replace(/^idr\.?/, '')
-  if (!value) return null
-
-  const suffix = /^(\d+(?:[.,]\d+)?)(rb|ribu|k|jt|juta)$/.exec(value)
-  if (suffix) {
-    const base = toNumber(suffix[1])
-    if (!Number.isFinite(base)) return null
-    const multiplier = suffix[2] === 'jt' || suffix[2] === 'juta' ? 1_000_000 : 1_000
-    return Math.round(base * multiplier)
-  }
-
-  if (!/^\d[\d.,]*$/.test(value)) return null
-  const parsed = toNumber(value)
-  if (!Number.isFinite(parsed)) return null
-  return Math.round(parsed)
+  const value = input.trim().toLowerCase().replace(/^(?:rp|idr)\.?\s*/, '')
+  const suffix = /^(\d[\d.,]*)\s*(rb|ribu|k|jt|juta)$/.exec(value)
+  const base = toNumber(suffix?.[1] ?? value)
+  const multiplier = suffix ? (['jt', 'juta'].includes(suffix[2]) ? 1_000_000 : 1_000) : 1
+  const amount = base * multiplier
+  // Allow harmless floating point noise in decimal multipliers, not fractional rupiah.
+  const rounded = Math.round(amount)
+  return Number.isSafeInteger(rounded) && Math.abs(amount - rounded) <= 1e-7
+    ? rounded : null
 }
 
 const numberFormatter = new Intl.NumberFormat('id-ID')

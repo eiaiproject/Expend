@@ -89,11 +89,14 @@ function prefixedAmount(
   if (!CURRENCY_ONLY.test(tokens[index])) return null
   const next = tokens[index + 1]
   if (!next) return null
-  const value = parseAmount(next)
+  const suffix = tokens[index + 2]?.toLowerCase()
+  const hasSuffix = Boolean(suffix && AMOUNT_SUFFIX.test(suffix))
+  const value = parseAmount(hasSuffix ? next + suffix : next)
   if (value === null) return null
+  const advance = hasSuffix ? 2 : 1
   return {
-    candidate: { index, end: index + 1, value, explicit: true },
-    advance: 1,
+    candidate: { index, end: index + advance, value, explicit: true },
+    advance,
   }
 }
 
@@ -109,11 +112,13 @@ function attachedOrPlainAmount(
 
   const suffix = tokens[index + 1]?.toLowerCase()
   if (suffix && AMOUNT_SUFFIX.test(suffix)) {
+    const scaled = parseAmount(numeric + suffix)
+    if (scaled === null) return null
     return {
       candidate: {
         index,
         end: index + 1,
-        value: parseAmount(`${numeric}${suffix}`) ?? value,
+        value: scaled,
         explicit: Boolean(attached),
       },
       advance: 1,
@@ -143,13 +148,13 @@ function findCandidateWithSource(
   tokens: string[],
   candidates: Candidate[],
 ): { chosen: Candidate; source: SourceMatch } | null {
-  for (const candidate of candidates) {
+  const matches = candidates.flatMap((candidate) => {
     const index = candidate.end + 1
-    if (index >= tokens.length) continue
+    if (index >= tokens.length) return []
     const match = matchSourceAt(tokens, index)
-    if (match) return { chosen: candidate, source: { ...match, index } }
-  }
-  return null
+    return match ? [{ chosen: candidate, source: { ...match, index } }] : []
+  })
+  return matches[0] ?? null
 }
 
 function findSource(tokens: string[], start: number, chosen: Candidate | null): SourceMatch | null {
@@ -212,6 +217,10 @@ export function parseChat(input: string, today = todayWIB()): Draft {
 
   const candidates = amountCandidates(tokens, start)
   const matched = findCandidateWithSource(tokens, candidates)
+  const plausible = candidates.filter((candidate) => matchSourceAt(tokens, candidate.end + 1))
+  if (plausible.length > 1) {
+    warnings.push('Ada beberapa pasangan nominal dan sumber dana. Periksa kembali sebelum menyimpan.')
+  }
   const chosen =
     matched?.chosen ??
     candidates.find((candidate) => candidate.explicit || candidate.value >= 1000) ??
@@ -242,7 +251,7 @@ export function validateDraft(draft: Draft, today = todayWIB()): DraftErrors {
   if (!draft.payee.trim()) errors.payee = 'Isi nama penerima.'
   else if (draft.payee.trim().length > 80) errors.payee = 'Maksimal 80 karakter.'
 
-  if (draft.amount === null || !Number.isFinite(draft.amount) || draft.amount <= 0) {
+  if (draft.amount === null || !Number.isSafeInteger(draft.amount) || draft.amount <= 0) {
     errors.amount = 'Nominal harus lebih dari 0.'
   } else if (draft.amount > MAX_AMOUNT) {
     errors.amount = 'Nominal terlalu besar.'
@@ -252,6 +261,7 @@ export function validateDraft(draft: Draft, today = todayWIB()): DraftErrors {
   else if (draft.date > today) errors.date = 'Tanggal tidak boleh di masa depan.'
 
   if (!draft.source.trim()) errors.source = 'Isi sumber dana.'
+  else if (draft.source.trim().length > 80) errors.source = 'Maksimal 80 karakter.'
 
   if (draft.note.length > 200) errors.note = 'Maksimal 200 karakter.'
 

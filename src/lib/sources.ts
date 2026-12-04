@@ -78,7 +78,7 @@ function stripTrailingPunctuation(value: string): string {
 export function canonicalSource(raw: string): string {
   const normalized = collapseWhitespace(raw.trim().toLowerCase())
   const key = stripTrailingPunctuation(normalized)
-  return ALIASES[key] ?? raw.trim()
+  return Object.hasOwn(ALIASES, key) ? ALIASES[key] : raw.trim()
 }
 
 export function isKnownSource(raw: string): boolean {
@@ -95,8 +95,8 @@ export function matchSourceAt(
     if (parts.length !== length) continue
     const cleaned = parts.map(cleanToken)
     if (cleaned.some((token) => !token)) continue
-    const name = ALIASES[cleaned.join(' ')]
-    if (name) return { name, length }
+    const key = cleaned.join(' ')
+    if (Object.hasOwn(ALIASES, key)) return { name: ALIASES[key], length }
   }
   return null
 }
