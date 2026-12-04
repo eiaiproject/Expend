@@ -298,3 +298,44 @@ test.describe('CRUD transaksi Expend', () => {
     await expect(page.locator('.chat-bubble').filter({ hasText: 'Kopi' })).toContainText('Dompet')
   })
 })
+
+test('audit: draft survives navigation between views', async ({ page }) => {
+  await openApp(page)
+  await page.getByLabel('Baris pengeluaran').fill('Kopi 25000 BCA')
+  const nav = page.getByRole('navigation', { name: 'Navigasi utama' })
+  await nav.getByRole('button', { name: 'Daftar', exact: true }).click()
+  await nav.getByRole('button', { name: 'Catat', exact: true }).click()
+  await expect(page.getByLabel('Baris pengeluaran')).toHaveValue('Kopi 25000 BCA')
+})
+
+test('audit: duplicate transaction preview warns but allows saving', async ({ page }) => {
+  await openApp(page)
+  await addTransaction(page, 'Kopi 25000 BCA')
+  await page.getByLabel('Baris pengeluaran').fill('Kopi 25000 BCA')
+  await page.getByRole('button', { name: 'Buat pratinjau transaksi' }).click()
+  await expect(page.getByRole('dialog')).toContainText('Kemungkinan duplikat')
+  await expect(page.getByRole('button', { name: 'Simpan transaksi' })).toBeEnabled()
+})
+
+test('audit: JSON restore and local snapshot rollback', async ({ page }) => {
+  await openApp(page)
+  await addTransaction(page, 'Kopi 25000 BCA')
+  await page.getByRole('button', { name: 'Pengaturan dan data' }).click()
+  await page.locator('dialog input[type=file]').setInputFiles({
+    name: 'backup.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      format: 'expend-backup', version: 1, transactions: [{
+        number: 'EXP-000001', date: '2026-01-05', payee: 'Restored', amount: 5000,
+        source: 'BCA', note: '', uuid: '25e20334-daa9-4cf4-a188-521d6aa443e1', createdAt: 1,
+      }],
+    })),
+  })
+  await page.getByRole('button', { name: 'Ganti semua data' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.locator('.chat-bubble')).toContainText('Restored')
+  await page.getByRole('button', { name: 'Pengaturan dan data' }).click()
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Pulihkan snapshot sebelum restore' }).click()
+  await page.getByRole('button', { name: 'Tutup pengaturan' }).click()
+  await expect(page.locator('.chat-bubble')).toContainText('Kopi')
+})

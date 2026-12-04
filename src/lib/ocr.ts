@@ -39,6 +39,7 @@ async function getWorker(): Promise<OcrWorker> {
       corePath: '/tesseract-core',
       workerBlobURL: false,
       logger: (message: { status: string; progress: number }) => {
+        if (workerPromise !== pending) return
         if (message.status === 'recognizing text') {
           progressHandler?.(message.progress, 'Membaca teks')
         } else {

@@ -20,6 +20,6 @@ Design Read: buku kas pribadi untuk satu pengguna di Indonesia, dibaca sebagai a
 
 ## Batasan yang disadari
 
-- Ikon aplikasi masih placeholder teks, belum logo final.
+- Ikon aplikasi menggunakan receipt mark sejak v0.2.0.
 - Data hanya di IndexedDB perangkat. Tidak ada sinkronisasi.
 - Tombol kecil di dalam grafik mengikuti lebar batang, jadi area sentuh tidak selalu 44px. Alternatifnya adalah daftar angka di bawah grafik yang memakan ruang lebih besar.

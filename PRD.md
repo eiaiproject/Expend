@@ -1,5 +1,5 @@
 project-name: Expend
-version: 0.1.0
+version: 0.1.0 (baseline requirement; see README for current implementation)
 
 Expend adalah aplikasi pencatat pengeluaran yang cara mencatatnya berbasis chat dan membaca gambar bukti transfer dari bank (user yang upload) yang tujuannya adalah memudahkan user dalam mencatat seluruh pengeluaran pribadinya.
 

@@ -489,6 +489,7 @@ export function DraftDialog({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (saving || deleting) return
     const draft: Draft = {
       date,
       payee: payee.trim(),
