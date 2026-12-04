@@ -277,7 +277,6 @@ test.describe('CRUD transaksi Expend', () => {
     await page.evaluate(async () => {
       await navigator.serviceWorker.ready
     })
-    await page.reload()
     await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller))
 
     await context.setOffline(true)

@@ -76,7 +76,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [tutorialOpen, setTutorialOpen] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
-  const [composerReset, setComposerReset] = useState(0)
+  const [composerText, setComposerText] = useState('')
   const [focusComposer, setFocusComposer] = useState(false)
   const [highlightId, setHighlightId] = useState<number | null>(null)
   const [online, setOnline] = useState(() => navigator.onLine)
@@ -129,6 +129,10 @@ export default function App() {
   }, [])
 
   const applyUpdate = async () => {
+    if (draftState || ocr || composerText.trim()) {
+      setToast('Simpan atau batalkan draft dan OCR sebelum memperbarui aplikasi.')
+      return
+    }
     const registration = await navigator.serviceWorker?.getRegistration()
     const waiting = registration?.waiting
     if (!waiting) {
@@ -245,15 +249,30 @@ export default function App() {
 
   useEffect(() => {
     if (!('caches' in window)) return
-    if (new URLSearchParams(window.location.search).get('shared') !== '1') return
+    const params = new URLSearchParams(window.location.search)
+    const shared = params.get('shared')
+    if (params.has('shareError')) {
+      window.history.replaceState(null, '', '/')
+      setToast('Bukti transfer tidak valid atau terlalu besar (maksimal 20 MB).')
+      return
+    }
+    if (!shared || !/^[0-9a-f-]{36}$/i.test(shared)) {
+      navigator.serviceWorker?.controller?.postMessage({ type: 'CLEAN_SHARES' })
+      return
+    }
     window.history.replaceState(null, '', '/')
     void (async () => {
       try {
         const cache = await caches.open('expend-share')
-        const response = await cache.match('/shared-receipt')
+        const key = '/shared-receipt/' + shared
+        const response = await cache.match(key)
         if (!response) return
+        await cache.delete(key)
+        if (Number(response.headers.get('x-expires') || 0) <= Date.now()) {
+          setToast('Bukti transfer kedaluwarsa. Bagikan ulang.')
+          return
+        }
         const blob = await response.blob()
-        await cache.delete('/shared-receipt')
         const filename = decodeURIComponent(
           response.headers.get('x-filename') ?? 'bukti-transfer.jpg',
         )
@@ -274,6 +293,7 @@ export default function App() {
   }, [])
 
   const openChatDraft = (text: string) => {
+    if (ocr || draftState) return
     setDraftState({
       key: crypto.randomUUID(),
       mode: 'new',
@@ -304,7 +324,7 @@ export default function App() {
       })
       setHighlightId(saved.id ?? null)
       setToast(`Transaksi ${saved.number} disimpan.`)
-      if (draftState.fromChat) setComposerReset((value) => value + 1)
+      if (draftState.fromChat) setComposerText('')
       void requestPersistence()
     }
   }
@@ -317,6 +337,10 @@ export default function App() {
   }
 
   const handleEdit = (transaction: Transaction) => {
+    if (ocr || draftState) {
+      setToast('Selesaikan pembacaan bukti atau draft terlebih dahulu.')
+      return
+    }
     setDraftState({
       key: crypto.randomUUID(),
       mode: 'edit',
@@ -432,7 +456,8 @@ export default function App() {
             ocrError={ocrError}
             onRetryOcr={retryOcr}
             onDismissOcrError={() => setOcrError(null)}
-            resetToken={composerReset}
+            text={composerText}
+            onTextChange={setComposerText}
             focusRequest={focusComposer}
             onFocusHandled={() => setFocusComposer(false)}
             hideAmounts={hideAmounts}
