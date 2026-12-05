@@ -649,8 +649,8 @@ export function parseReceipt(text: string, today = todayWIB()): ReceiptResult {
   else if (bank === 'mandiri') draft = parseMandiri(lines, today)
   else draft = parseGeneric(lines, today, bank)
 
-  const adverse = lines.find((line) =>
-    /^(?:(?:status|transfer|transaksi|pembayaran)\s*:?\s*)?(?:gagal|pending|failed|menunggu|dibatalkan|cancelled|refund|refunded|dikembalikan)\b/i.test(line),
+  const adverse = lines.some((line) =>
+    /^(?:(?:status|transfer|transaksi|pembayaran)\s*(?::\s*)?)?(?:gagal|pending|failed|menunggu|dibatalkan|cancelled|refund|refunded|dikembalikan)\b/i.test(line),
   )
   if (adverse) {
     draft.warnings.push('Status bukti bukan transaksi berhasil. Jangan simpan sebelum memastikan dana terdebit.')

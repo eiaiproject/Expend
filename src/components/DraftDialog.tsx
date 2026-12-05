@@ -148,6 +148,11 @@ function DraftWarnings({ warnings }: DraftWarningsProps) {
   )
 }
 
+function sourceDescription(error: DraftErrors['source'], unknown: boolean) {
+  if (error) return 'draft-source-error'
+  return unknown ? 'draft-source-hint' : undefined
+}
+
 function DraftFields({
   today,
   date,
@@ -167,7 +172,7 @@ function DraftFields({
   onCustomSource,
   onNote,
 }: DraftFieldsProps) {
-  const sourceDescribedBy = errors.source ? 'draft-source-error' : (sourceUnknown ? 'draft-source-hint' : undefined)
+  const sourceDescribedBy = sourceDescription(errors.source, sourceUnknown)
   const sourceValue =
     customSource || (source.trim() && !isKnownSource(source))
       ? '__other'

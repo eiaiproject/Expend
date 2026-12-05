@@ -126,7 +126,7 @@ export async function hasRestoreSnapshot(): Promise<boolean> {
   return Boolean(await db.snapshots.get('latest'))
 }
 
-export async function undoRestore(): Promise<number> {
+export function undoRestore(): Promise<number> {
   return db.transaction('rw', db.transactions, db.snapshots, async () => {
     const snapshot = await db.snapshots.get('latest')
     if (!snapshot) throw new Error('Cadangan pemulihan tidak tersedia.')

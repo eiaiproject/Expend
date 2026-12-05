@@ -10,14 +10,15 @@ function toNumber(raw: string): number {
     return Number(raw.replaceAll(',', ''))
   }
   if (/^\d+[.,]\d{1,2}$/.test(raw)) return Number(raw.replace(',', '.'))
-  return NaN
+  return Number.NaN
 }
 
 export function parseAmount(input: string): number | null {
   const value = input.trim().toLowerCase().replace(/^(?:rp|idr)\.?\s*/, '')
   const suffix = /^(\d[\d.,]*)\s*(rb|ribu|k|jt|juta)$/.exec(value)
   const base = toNumber(suffix?.[1] ?? value)
-  const multiplier = suffix ? (['jt', 'juta'].includes(suffix[2]) ? 1_000_000 : 1_000) : 1
+  let multiplier = 1
+  if (suffix) multiplier = ['jt', 'juta'].includes(suffix[2]) ? 1_000_000 : 1_000
   const amount = base * multiplier
   // Allow harmless floating point noise in decimal multipliers, not fractional rupiah.
   const rounded = Math.round(amount)

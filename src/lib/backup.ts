@@ -9,7 +9,7 @@ export function serializeBackup(rows: Transaction[]): string {
 
 export function parseBackup(text: string): TransactionInput[] {
   const data = JSON.parse(text)
-  if (!data || data.format !== 'expend-backup' || data.version !== 1 || !Array.isArray(data.transactions)) {
+  if (data?.format !== 'expend-backup' || data.version !== 1 || !Array.isArray(data.transactions)) {
     throw new Error('Format atau versi backup JSON tidak didukung.')
   }
   const seen = new Set<string>()

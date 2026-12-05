@@ -59,6 +59,13 @@ function readQuotedCell(source: string, index: number, cell: string): QuotedScan
   return { cell, skipNext: false, quoted: false }
 }
 
+function validateQuotePosition(char: string, closedQuote: boolean, cell: string): void {
+  if (closedQuote && ![',', '\r', '\n'].includes(char)) {
+    throw new Error('CSV tidak valid: karakter setelah kutip penutup.')
+  }
+  if (char === '"' && cell.length > 0) throw new Error('CSV tidak valid: posisi tanda kutip.')
+}
+
 function splitRows(text: string): string[][] {
   const source = text.replace(/^\uFEFF/, '')
   const rows: string[][] = []
@@ -73,36 +80,34 @@ function splitRows(text: string): string[][] {
       const scanned = readQuotedCell(source, index, cell)
       cell = scanned.cell
       quoted = scanned.quoted
-      if (!quoted) closedQuote = true
+      closedQuote = !quoted
       index += scanned.skipNext ? 2 : 1
       continue
     }
     const char = source[index]
     index += 1
-    if (closedQuote && char !== ',' && char !== '\r' && char !== '\n') {
-      throw new Error('CSV tidak valid: karakter setelah kutip penutup.')
+    validateQuotePosition(char, closedQuote, cell)
+    switch (char) {
+      case '"':
+        quoted = true
+        break
+      case ',':
+        row.push(cell)
+        cell = ''
+        closedQuote = false
+        break
+      case '\n':
+        row.push(cell)
+        rows.push(row)
+        row = []
+        cell = ''
+        closedQuote = false
+        break
+      case '\r':
+        break
+      default:
+        cell += char
     }
-    if (char === '"') {
-      if (cell.length || closedQuote) throw new Error('CSV tidak valid: posisi tanda kutip.')
-      quoted = true
-      continue
-    }
-    if (char === ',') {
-      row.push(cell)
-      cell = ''
-      closedQuote = false
-      continue
-    }
-    if (char === '\n') {
-      row.push(cell)
-      rows.push(row)
-      row = []
-      cell = ''
-      closedQuote = false
-      continue
-    }
-    if (char === '\r') continue
-    cell += char
   }
 
   if (quoted) throw new Error('CSV tidak valid: tanda kutip belum ditutup.')
