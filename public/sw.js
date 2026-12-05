@@ -82,7 +82,8 @@ self.addEventListener('fetch', (event) => {
     const cache = await caches.open(CACHE)
     // A controlled client always receives the shell and chunks of the same release.
     if (request.mode === 'navigate') return (await cache.match('/index.html')) || fetch(request)
-    const cached = await cache.match(request)
+    // Build assets have content-hashed URLs and identical bytes for every Origin.
+    const cached = await cache.match(request, { ignoreVary: url.pathname.startsWith('/assets/') })
     if (cached) return cached
     const response = await fetch(request)
     if (response.ok && (/^\/(?:assets|tessdata|tesseract-core)\//.test(url.pathname) ||

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import packageJson from '../package.json' with { type: 'json' }
 
 async function openApp(page: Page) {
   await page.goto('/')
@@ -131,7 +132,7 @@ test.describe('CRUD transaksi Expend', () => {
 
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
-    await expect(dialog).toContainText('Expend versi 0.1.0')
+    await expect(dialog).toContainText(`Expend versi ${packageJson.version}`)
   })
 
   test('tutorial: tombol membuka panduan pengisian sesuai format PRD', async ({ page }) => {
