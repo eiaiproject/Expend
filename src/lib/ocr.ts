@@ -20,6 +20,12 @@ export class OcrFailure extends Error {
 
 let workerPromise: Promise<OcrWorker> | null = null
 let progressHandler: ((progress: number, phase: OcrPhase) => void) | null = null
+let jobSequence = 0
+let activeJob = 0
+let abortJob: (() => void) | null = null
+
+export const MAX_RECEIPT_BYTES = 20_000_000
+const MAX_RECEIPT_PIXELS = 40_000_000
 
 async function getWorker(): Promise<OcrWorker> {
   if (workerPromise) return workerPromise
@@ -33,6 +39,7 @@ async function getWorker(): Promise<OcrWorker> {
       corePath: '/tesseract-core',
       workerBlobURL: false,
       logger: (message: { status: string; progress: number }) => {
+        if (workerPromise !== pending) return
         if (message.status === 'recognizing text') {
           progressHandler?.(message.progress, 'Membaca teks')
         } else {
@@ -53,6 +60,10 @@ async function shrink(file: Blob): Promise<Blob> {
   try {
     if (typeof createImageBitmap !== 'function') return file
     const bitmap = await createImageBitmap(file)
+    if (bitmap.width * bitmap.height > MAX_RECEIPT_PIXELS) {
+      bitmap.close()
+      throw new OcrFailure('image')
+    }
     const longest = Math.max(bitmap.width, bitmap.height)
     if (longest <= 1600 && file.size < 3_000_000) {
       bitmap.close()
@@ -73,7 +84,8 @@ async function shrink(file: Blob): Promise<Blob> {
       canvas.toBlob(resolve, 'image/jpeg', 0.92),
     )
     return resized ?? file
-  } catch {
+  } catch (error) {
+    if (error instanceof OcrFailure) throw error
     return file
   }
 }
@@ -82,36 +94,60 @@ export async function readReceipt(
   file: File,
   onProgress: (progress: number, phase: OcrPhase) => void,
 ): Promise<ReceiptResult> {
-  const { parseReceipt } = await import('./receiptParser')
-  progressHandler = onProgress
-
-  let worker: OcrWorker
-  try {
-    worker = await getWorker()
-  } catch {
-    progressHandler = null
-    throw new OcrFailure('engine')
-  }
-
-  onProgress(0.02, 'Membaca teks')
-  const image = await shrink(file)
-
-  try {
-    const { data } = await worker.recognize(image)
-    return parseReceipt(data.text)
-  } catch {
-    workerPromise = null
-    void worker.terminate().catch(() => {})
+  if (!file.type.startsWith('image/') || !file.size || file.size > MAX_RECEIPT_BYTES) {
     throw new OcrFailure('image')
+  }
+  if (activeJob) throw new OcrFailure('engine')
+  const job = ++jobSequence
+  activeJob = job
+  progressHandler = onProgress
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let stage: OcrFailureReason = 'engine'
+  const cancelled = new Promise<never>((_, reject) => {
+    abortJob = () => reject(new OcrFailure('image'))
+  })
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new OcrFailure(stage)), 120_000)
+  })
+  const assertActive = () => {
+    if (activeJob !== job) throw new OcrFailure('image')
+  }
+  const work = async () => {
+    const { parseReceipt } = await import('./receiptParser')
+    assertActive()
+    const worker = await getWorker()
+    assertActive()
+    stage = 'image'
+    onProgress(0.02, 'Membaca teks')
+    const image = await shrink(file)
+    assertActive()
+    const { data } = await worker.recognize(image)
+    assertActive()
+    return parseReceipt(data.text)
+  }
+  try {
+    return await Promise.race([work(), cancelled, timeout])
+  } catch (error) {
+    if (activeJob === job) void cancelOcr()
+    throw error instanceof OcrFailure ? error : new OcrFailure(stage)
   } finally {
-    progressHandler = null
+    clearTimeout(timer)
+    if (activeJob === job) {
+      activeJob = 0
+      progressHandler = null
+      abortJob = null
+    }
   }
 }
 
 export async function cancelOcr(): Promise<void> {
+  const abort = abortJob
+  abortJob = null
+  activeJob = 0
   progressHandler = null
   const pending = workerPromise
   workerPromise = null
+  abort?.()
   if (!pending) return
   try {
     const worker = await pending

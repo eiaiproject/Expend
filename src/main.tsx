@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles.css'
 
 const root = document.getElementById('root')
@@ -8,7 +9,7 @@ if (!root) throw new Error('Elemen root tidak ditemukan')
 
 createRoot(root).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary><App /></ErrorBoundary>
   </StrictMode>,
 )
 
@@ -30,7 +31,7 @@ function watchServiceWorker(registration: ServiceWorkerRegistration) {
   })
 
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') void registration.update()
+    if (document.visibilityState === 'visible') void registration.update().catch(() => {})
   })
 }
 

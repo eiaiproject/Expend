@@ -59,12 +59,20 @@ function readQuotedCell(source: string, index: number, cell: string): QuotedScan
   return { cell, skipNext: false, quoted: false }
 }
 
+function validateQuotePosition(char: string, closedQuote: boolean, cell: string): void {
+  if (closedQuote && ![',', '\r', '\n'].includes(char)) {
+    throw new Error('CSV tidak valid: karakter setelah kutip penutup.')
+  }
+  if (char === '"' && cell.length > 0) throw new Error('CSV tidak valid: posisi tanda kutip.')
+}
+
 function splitRows(text: string): string[][] {
   const source = text.replace(/^\uFEFF/, '')
   const rows: string[][] = []
   let row: string[] = []
   let cell = ''
   let quoted = false
+  let closedQuote = false
 
   let index = 0
   while (index < source.length) {
@@ -72,32 +80,38 @@ function splitRows(text: string): string[][] {
       const scanned = readQuotedCell(source, index, cell)
       cell = scanned.cell
       quoted = scanned.quoted
+      closedQuote = !quoted
       index += scanned.skipNext ? 2 : 1
       continue
     }
     const char = source[index]
     index += 1
-    if (char === '"') {
-      quoted = true
-      continue
+    validateQuotePosition(char, closedQuote, cell)
+    switch (char) {
+      case '"':
+        quoted = true
+        break
+      case ',':
+        row.push(cell)
+        cell = ''
+        closedQuote = false
+        break
+      case '\n':
+        row.push(cell)
+        rows.push(row)
+        row = []
+        cell = ''
+        closedQuote = false
+        break
+      case '\r':
+        break
+      default:
+        cell += char
     }
-    if (char === ',') {
-      row.push(cell)
-      cell = ''
-      continue
-    }
-    if (char === '\n') {
-      row.push(cell)
-      rows.push(row)
-      row = []
-      cell = ''
-      continue
-    }
-    if (char === '\r') continue
-    cell += char
   }
 
-  if (cell.length > 0 || row.length > 0) {
+  if (quoted) throw new Error('CSV tidak valid: tanda kutip belum ditutup.')
+  if (cell.length > 0 || row.length > 0 || closedQuote) {
     row.push(cell)
     rows.push(row)
   }
@@ -105,7 +119,12 @@ function splitRows(text: string): string[][] {
 }
 
 export function parseCsv(text: string): CsvParseResult {
-  const rows = splitRows(text)
+  let rows: string[][]
+  try {
+    rows = splitRows(text)
+  } catch (error) {
+    return { rows: [], errors: [error instanceof Error ? error.message : 'CSV tidak valid.'] }
+  }
   if (rows.length === 0) return { rows: [], errors: ['File kosong.'] }
 
   const header = rows[0].map((cell) => cell.trim().toLowerCase())
@@ -153,6 +172,7 @@ export function parseCsv(text: string): CsvParseResult {
       errors.push(`Baris ${line}: nominal terlalu besar.`)
     }
     if (!source) errors.push(`Baris ${line}: sumber dana kosong.`)
+    else if (source.length > 80) errors.push(`Baris ${line}: sumber dana lebih dari 80 karakter.`)
     if (note.length > 200) errors.push(`Baris ${line}: keterangan lebih dari 200 karakter.`)
     if (payee.length > 80) errors.push(`Baris ${line}: penerima lebih dari 80 karakter.`)
 

@@ -73,3 +73,9 @@ describe('csv', () => {
     })
   })
 })
+
+it('rejects an unclosed quoted field', () => {
+  const result = parseCsv(CSV_HEADER.join(',') + '\nEXP-000001,2026-01-05,Toko,5000,BCA,"unfinished')
+  expect(result.errors.length).toBeGreaterThan(0)
+  expect(result.rows).toEqual([])
+})

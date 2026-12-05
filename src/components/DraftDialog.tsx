@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { AlertCircle, Trash2, X } from 'lucide-react'
 import { validateDraft, type Draft, type DraftErrors } from '../lib/chatParser'
 import { visibleWarnings } from '../lib/draftWarnings'
-import type { Transaction } from '../lib/db'
+import { findDuplicate, type Transaction } from '../lib/db'
 import { shortDate, todayWIB } from '../lib/date'
 import { formatIDR, parseAmount } from '../lib/money'
 import { SOURCES, canonicalSource, isKnownSource } from '../lib/sources'
@@ -148,6 +148,11 @@ function DraftWarnings({ warnings }: DraftWarningsProps) {
   )
 }
 
+function sourceDescription(error: DraftErrors['source'], unknown: boolean) {
+  if (error) return 'draft-source-error'
+  return unknown ? 'draft-source-hint' : undefined
+}
+
 function DraftFields({
   today,
   date,
@@ -167,7 +172,7 @@ function DraftFields({
   onCustomSource,
   onNote,
 }: DraftFieldsProps) {
-  const sourceDescribedBy = errors.source ?? (sourceUnknown ? 'draft-source-hint' : undefined)
+  const sourceDescribedBy = sourceDescription(errors.source, sourceUnknown)
   const sourceValue =
     customSource || (source.trim() && !isKnownSource(source))
       ? '__other'
@@ -272,6 +277,7 @@ function DraftFields({
               id="draft-source-custom"
               value={source}
               autoComplete="off"
+              maxLength={80}
               placeholder="Tulis sumber dana"
               onChange={(event) => onSource(event.target.value)}
               aria-invalid={Boolean(errors.source)}
@@ -440,6 +446,17 @@ export function DraftDialog({
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [duplicate, setDuplicate] = useState(false)
+  useEffect(() => {
+    let active = true
+    setDuplicate(false)
+    const amount = parseAmount(amountText)
+    if (amount !== null && payee.trim() && source.trim()) {
+      void findDuplicate({ date, amount, payee, source: canonicalSource(source), note: '' }, transaction?.id)
+        .then((found) => { if (active) setDuplicate(found) }).catch(() => {})
+    }
+    return () => { active = false }
+  }, [date, payee, amountText, source, transaction?.id])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -477,6 +494,7 @@ export function DraftDialog({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (saving || deleting) return
     const draft: Draft = {
       date,
       payee: payee.trim(),
@@ -559,7 +577,9 @@ export function DraftDialog({
             date={previewDate}
             hideAmounts={hideAmounts}
           />
-          <DraftWarnings warnings={warnings} />
+          <DraftWarnings warnings={duplicate
+            ? [...warnings, 'Kemungkinan duplikat: tanggal, penerima, nominal, dan sumber dana sama. Periksa sebelum menyimpan.']
+            : warnings} />
 
           {imageUrl ? (
             <figure className="receipt">

@@ -1,7 +1,9 @@
 import Dexie, { type Table } from 'dexie'
+import { validateDraft } from './chatParser'
 
 export interface Transaction {
   id?: number
+  uuid?: string
   number: string
   date: string
   payee: string
@@ -11,8 +13,15 @@ export interface Transaction {
   createdAt: number
 }
 
+interface RestoreSnapshot {
+  key: 'latest'
+  createdAt: number
+  rows: Transaction[]
+}
+
 class ExpendDB extends Dexie {
   transactions!: Table<Transaction, number>
+  snapshots!: Table<RestoreSnapshot, string>
 
   constructor() {
     super('expend')
@@ -22,6 +31,12 @@ class ExpendDB extends Dexie {
     this.version(2).stores({
       transactions: '++id, &number, date, amount, source, payee, [date+source]',
     })
+    this.version(3).stores({
+      transactions: '++id, &number, &uuid, date, amount, source, payee, [date+source]',
+      snapshots: 'key',
+    }).upgrade((tx) => tx.table('transactions').toCollection().modify((row) => {
+      row.uuid = crypto.randomUUID()
+    }))
   }
 }
 
@@ -31,10 +46,33 @@ export function formatTransactionNumber(value: number): string {
   return `EXP-${String(value).padStart(6, '0')}`
 }
 
-export type TransactionDraft = Omit<Transaction, 'id' | 'number' | 'createdAt'>
-export type TransactionInput = Omit<Transaction, 'id' | 'createdAt'>
+export type TransactionDraft = Omit<Transaction, 'id' | 'uuid' | 'number' | 'createdAt'>
+export type TransactionInput = Omit<Transaction, 'id' | 'createdAt'> & { createdAt?: number }
+
+export function assertTransactionDraft(input: TransactionDraft): void {
+  if (typeof input.date !== 'string' || typeof input.payee !== 'string' ||
+      typeof input.source !== 'string' || typeof input.note !== 'string' ||
+      typeof input.amount !== 'number') throw new Error('Tipe data transaksi tidak valid.')
+  const errors = validateDraft({ ...input, raw: '', warnings: [] })
+  if (Object.keys(errors).length) throw new Error(Object.values(errors).join(' '))
+}
+
+export function assertTransactionInput(input: TransactionInput): void {
+  assertTransactionDraft(input)
+  if (typeof input.number !== 'string' || !/^EXP-\d{6,}$/.test(input.number)) {
+    throw new Error('Nomor transaksi tidak valid.')
+  }
+  if (input.uuid !== undefined && (typeof input.uuid !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.uuid))) {
+    throw new Error('Identitas transaksi tidak valid.')
+  }
+  if (input.createdAt !== undefined && (!Number.isSafeInteger(input.createdAt) || input.createdAt < 0)) {
+    throw new Error('Waktu pencatatan tidak valid.')
+  }
+}
 
 export function createTransaction(input: TransactionDraft): Promise<Transaction> {
+  assertTransactionDraft(input)
   return db.transaction('rw', db.transactions, async () => {
     const used = new Set(
       (await db.transactions.orderBy('number').uniqueKeys()).map(String),
@@ -43,6 +81,7 @@ export function createTransaction(input: TransactionDraft): Promise<Transaction>
     while (used.has(formatTransactionNumber(candidate))) candidate += 1
     const record: Transaction = {
       ...input,
+      uuid: crypto.randomUUID(),
       number: formatTransactionNumber(candidate),
       createdAt: Date.now(),
     }
@@ -52,7 +91,10 @@ export function createTransaction(input: TransactionDraft): Promise<Transaction>
 }
 
 export async function updateTransaction(id: number, input: TransactionDraft): Promise<void> {
-  await db.transactions.update(id, input)
+  assertTransactionDraft(input)
+  if (await db.transactions.update(id, input) !== 1) {
+    throw new Error('Transaksi sudah dihapus atau tidak ditemukan.')
+  }
 }
 
 export async function deleteTransaction(id: number): Promise<void> {
@@ -60,7 +102,9 @@ export async function deleteTransaction(id: number): Promise<void> {
 }
 
 export async function replaceAllTransactions(rows: TransactionInput[]): Promise<void> {
-  await db.transaction('rw', db.transactions, async () => {
+  for (const row of rows) assertTransactionInput(row)
+  await db.transaction('rw', db.transactions, db.snapshots, async () => {
+    await db.snapshots.put({ key: 'latest', createdAt: Date.now(), rows: await db.transactions.toArray() })
     await db.transactions.clear()
     const seen = new Set<string>()
     const now = Date.now()
@@ -70,10 +114,35 @@ export async function replaceAllTransactions(rows: TransactionInput[]): Promise<
         throw new Error(`Nomor transaksi ganda: ${row.number}`)
       }
       seen.add(row.number)
-      records.push({ ...row, createdAt: now })
+      const { number, date, payee, amount, source, note, uuid, createdAt } = row
+      records.push({ number, date, payee, amount, source, note,
+        uuid: uuid ?? crypto.randomUUID(), createdAt: createdAt ?? now })
     }
     await db.transactions.bulkAdd(records)
   })
+}
+
+export async function hasRestoreSnapshot(): Promise<boolean> {
+  return Boolean(await db.snapshots.get('latest'))
+}
+
+export function undoRestore(): Promise<number> {
+  return db.transaction('rw', db.transactions, db.snapshots, async () => {
+    const snapshot = await db.snapshots.get('latest')
+    if (!snapshot) throw new Error('Cadangan pemulihan tidak tersedia.')
+    const current = await db.transactions.toArray()
+    await db.transactions.clear()
+    await db.transactions.bulkAdd(snapshot.rows)
+    await db.snapshots.put({ key: 'latest', createdAt: Date.now(), rows: current })
+    return snapshot.rows.length
+  })
+}
+
+export async function findDuplicate(input: TransactionDraft, excludeId?: number): Promise<boolean> {
+  const normalize = (s: string) => s.trim().replace(/\s+/g, ' ').toLowerCase()
+  const rows = await db.transactions.where('date').equals(input.date).toArray()
+  return rows.some((row) => row.id !== excludeId && row.amount === input.amount &&
+    normalize(row.payee) === normalize(input.payee) && normalize(row.source) === normalize(input.source))
 }
 
 function newestFirst(a: Transaction, b: Transaction): number {
