@@ -1,4 +1,4 @@
-import { copyFile, mkdir, stat } from 'node:fs/promises'
+import { copyFile, mkdir, readdir, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const root = process.cwd()
@@ -6,16 +6,9 @@ const tesseractDist = resolve(root, 'node_modules/tesseract.js/dist')
 const tesseractCore = resolve(root, 'node_modules/tesseract.js-core')
 const publicDir = resolve(root, 'public')
 
-const coreFiles = [
-  'tesseract-core.wasm.js',
-  'tesseract-core.wasm',
-  'tesseract-core-simd.wasm.js',
-  'tesseract-core-simd.wasm',
-  'tesseract-core-lstm.wasm.js',
-  'tesseract-core-lstm.wasm',
-  'tesseract-core-simd-lstm.wasm.js',
-  'tesseract-core-simd-lstm.wasm',
-]
+const coreFiles = (await readdir(tesseractCore)).filter((file) =>
+  file.endsWith('.wasm') || file.endsWith('.wasm.js'),
+)
 
 async function sameSize(source, destination) {
   try {
